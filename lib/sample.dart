@@ -363,6 +363,7 @@ class OmniPrinterA4 with SaveFile implements Printable {
       emails: emails,
       autoPrint: autoPrint,
       transactionId: transactionId,
+      customerName: customerName,
     );
     return printCallback(pdfData);
   }

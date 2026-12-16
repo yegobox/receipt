@@ -43,5 +43,41 @@ void main() {
     test('falls back to the time alone without a transaction id', () {
       expect(saver.generateFileName(), matches(RegExp(r'^\d{8}_\d{6}$')));
     });
+
+    test('starts with the customer, so a cashier can find the receipt', () {
+      expect(
+        saver.generateFileName(
+          transactionId: '3f2a9c1e-77b0',
+          customerName: '  Marie Uwase / Ltd. ',
+        ),
+        matches(RegExp(r'^Marie_Uwase_Ltd-\d{8}_\d{6}_3f2a9c1e$')),
+      );
+    });
+
+    test('keeps the customer without a transaction id', () {
+      expect(
+        saver.generateFileName(customerName: 'Jean'),
+        matches(RegExp(r'^Jean-\d{8}_\d{6}$')),
+      );
+    });
+
+    test('a walk-in or blank customer keeps the old name', () {
+      for (final name in [null, '', '   ', 'Walk-in Customer']) {
+        expect(
+          saver.generateFileName(
+              transactionId: '3f2a9c1e-77b0', customerName: name),
+          matches(RegExp(r'^\d{8}_\d{6}_3f2a9c1e$')),
+          reason: '$name',
+        );
+      }
+    });
+
+    test('two customers in the same second never share a name', () {
+      final a = saver.generateFileName(
+          transactionId: 'aaaaaaaa-1111', customerName: 'Jean');
+      final b = saver.generateFileName(
+          transactionId: 'bbbbbbbb-2222', customerName: 'Jean');
+      expect(a, isNot(b));
+    });
   });
 }
