@@ -1,18 +1,36 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:flipper_models/helperModels/talker.dart';
+import 'package:flipper_models/helpers/receipts_directory.dart';
 import 'package:flipper_services/digital_receipt_service.dart';
 import 'package:flipper_services/proxy.dart';
 import 'package:flipper_services/receipt_sync_service.dart';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart';
 import 'package:printing/printing.dart';
 import 'package:universal_platform/universal_platform.dart';
-import 'package:talker_flutter/talker_flutter.dart';
 import 'platform_printer.dart';
 
 final isDesktopOrWeb = UniversalPlatform.isDesktopOrWeb;
+
+/// How long the R2 upload of a saved receipt waits before it starts.
+///
+/// The upload is never awaited, but it used to start on the same tap as the
+/// print. On success it updates the transaction in Ditto (main isolate), which
+/// wakes every transaction observer while the printer picker or the print job
+/// is running. Starting it a few seconds later leaves that tap to printing.
+@visibleForTesting
+Duration receiptUploadDelay = const Duration(seconds: 3);
+
+/// Up to 8 letters/digits of [transactionId], or null when it has none.
+@visibleForTesting
+String? receiptFileSuffix(String? transactionId) {
+  final cleaned = (transactionId ?? '').replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+  if (cleaned.isEmpty) return null;
+  return cleaned.length > 8 ? cleaned.substring(0, 8) : cleaned;
+}
 
 mixin SaveFile {
   CustomPaint dashWidget() {
@@ -43,7 +61,7 @@ mixin SaveFile {
   Future<void> printPdf(Uint8List pdfData,
       {required String transactionId}) async {
     await Printing.layoutPdf(
-      name: generateFileName(),
+      name: generateFileName(transactionId: transactionId),
       onLayout: (PdfPageFormat format) async => pdfData,
     );
   }
@@ -74,19 +92,19 @@ mixin SaveFile {
 
   Future<void> sharePdf(Uint8List pdfData, List<String>? emails,
       {required String transactionId, required Uint8List image}) async {
-    try {
-      // Save PDF to document directory first (also kicks off the S3 upload)
-      String filePath = await savePdfToDocumentDirectory(pdfData,
-          transactionId: transactionId);
+    // Saving never throws: a receipt that can't be written to disk still
+    // prints. It also schedules the R2 upload for after this print.
+    final filePath =
+        await savePdfToDocumentDirectory(pdfData, transactionId: transactionId);
 
-      // Try to print on a connected printer first; only open the PDF
-      // when no printer accepted the job.
-      final printed = await _tryDirectPrint(pdfData, image);
-      if (!printed) {
-        await OpenFilex.open(filePath);
-      }
-    } catch (e) {
-      rethrow;
+    // Try to print on a connected printer first; only open the PDF
+    // when no printer accepted the job.
+    final printed = await _tryDirectPrint(pdfData, image);
+    if (printed) return;
+    if (filePath != null) {
+      await OpenFilex.open(filePath);
+    } else {
+      await printPdf(pdfData, transactionId: transactionId);
     }
   }
 
@@ -97,7 +115,6 @@ mixin SaveFile {
   /// Returns true when a printer accepted the job, false otherwise so the
   /// caller can fall back to presenting the PDF.
   Future<bool> _tryDirectPrint(Uint8List pdfData, Uint8List image) async {
-    final talker = TalkerFlutter.init();
     try {
       if (!kIsWeb && Platform.isAndroid) {
         return await PlatformPrinter().printFile(image);
@@ -126,44 +143,58 @@ mixin SaveFile {
     }
   }
 
-  /// Generates a filename string based on the current date and time,
-  /// with hypens, colons, and periods removed.
+  /// Receipt file name without `.pdf`: `yyyyMMdd_HHmmss_<tx>`, where `<tx>` is
+  /// the first 8 letters/digits of [transactionId].
   ///
-  /// This is useful for generating unique filenames for things like
-  /// saved files, that include a timestamp.
-  String generateFileName() {
+  /// The time alone is not unique: two receipts made in the same second (two
+  /// tills of a branch, or a quick reprint of another sale) got the same name,
+  /// so the second one replaced the first in Documents and in R2, where the
+  /// key is `invoices/<branchId>/<name>.pdf`.
+  String generateFileName({String? transactionId}) {
     final now = DateTime.now();
-    return '${now.year}${_pad(now.month)}${_pad(now.day)}_${_pad(now.hour)}${_pad(now.minute)}${_pad(now.second)}';
+    final stamp =
+        '${now.year}${_pad(now.month)}${_pad(now.day)}_${_pad(now.hour)}${_pad(now.minute)}${_pad(now.second)}';
+    final suffix = receiptFileSuffix(transactionId);
+    return suffix == null ? stamp : '${stamp}_$suffix';
   }
 
   String _pad(int number) {
     return number.toString().padLeft(2, '0');
   }
 
-  Future<String> savePdfToDocumentDirectory(Uint8List pdfData,
+  /// Writes the receipt to `Documents/Flipper/Receipts` (on Windows
+  /// `C:\Users\<you>\Documents\Flipper\Receipts`) and returns its path, or
+  /// null when the write fails, e.g. a OneDrive or Controlled Folder Access
+  /// lock. A failed save is logged and
+  /// never stops the print.
+  ///
+  /// The R2 upload is only scheduled here, see [receiptUploadDelay].
+  Future<String?> savePdfToDocumentDirectory(Uint8List pdfData,
       {required String transactionId}) async {
-    final directory = await getApplicationDocumentsDirectory();
-    final fileName = generateFileName();
-    final filePath = '${directory.path}/$fileName.pdf';
-    final file = File(filePath);
-    await file.writeAsBytes(pdfData);
+    final fileName = generateFileName(transactionId: transactionId);
+    String? filePath;
+    try {
+      final directory = await receiptsDirectory();
+      filePath = '${directory.path}${Platform.pathSeparator}$fileName.pdf';
+      await File(filePath).writeAsBytes(pdfData, flush: true);
+    } catch (e) {
+      talker.warning('Receipt $fileName.pdf not saved on this device: $e');
+      filePath = null;
+    }
 
-    // WhatsApp needs PDF bytes only — do not wait for Amplify S3 (often fails
-    // locally with IdentityPool not found).
+    // WhatsApp needs PDF bytes only, so it does not wait for the upload.
     final branchId = ProxyService.box.getBranchId();
     if (branchId != null &&
         DigitalReceiptService.isQueuedForSms(transactionId)) {
-      // ignore: unawaited_futures
-      DigitalReceiptService.sendWhatsAppWhenPdfReady(
+      unawaited(DigitalReceiptService.sendWhatsAppWhenPdfReady(
         transactionId: transactionId,
         branchId: branchId,
         receiptFileName: '$fileName.pdf',
         pdfData: pdfData,
-      );
+      ));
     }
 
-    // Run S3 upload in the background to avoid blocking UI (SMS short-link path).
-    _uploadToS3InBackground(
+    _uploadToR2InBackground(
       pdfData,
       fileName,
       transactionId,
@@ -173,22 +204,24 @@ mixin SaveFile {
     return filePath;
   }
 
-  void _uploadToS3InBackground(
+  /// Uploads the receipt to R2 [receiptUploadDelay] after it was saved.
+  /// Nothing waits for it and every failure is caught. Offline, the saved file
+  /// goes to [ReceiptSyncService], which retries when the network is back.
+  void _uploadToR2InBackground(
     Uint8List pdfData,
     String fileName,
     String transactionId, {
-    required String localPath,
+    required String? localPath,
   }) {
-    // Fire and forget - don't await this
-    Future(() async {
+    unawaited(Future<void>.delayed(receiptUploadDelay, () async {
       try {
-        await ProxyService.strategy.uploadPdfToS3(
+        await ProxyService.strategy.uploadReceiptPdf(
           pdfData,
           fileName,
           transactionId: transactionId,
         );
       } catch (e) {
-        if (ReceiptSyncService.isUploadNetworkError(e)) {
+        if (localPath != null && ReceiptSyncService.isUploadNetworkError(e)) {
           await ReceiptSyncService().queuePendingUpload(
             transactionId: transactionId,
             fileName: fileName,
@@ -198,10 +231,12 @@ mixin SaveFile {
             ),
           );
         } else {
-          print('S3 upload error: $e');
+          talker.warning('Receipt $fileName.pdf not uploaded to R2: $e');
         }
       }
-    });
+    }).catchError((Object e) {
+      talker.warning('Receipt $fileName.pdf upload could not be queued: $e');
+    }));
   }
 
   Future<void> sharePdfViaEmail(Uint8List pdfData, List<String>? emails) async {
