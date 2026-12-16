@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flipper_models/helperModels/talker.dart';
+import 'package:flipper_models/helpers/receipts_directory.dart';
 import 'package:flipper_services/digital_receipt_service.dart';
 import 'package:flipper_services/proxy.dart';
 import 'package:flipper_services/receipt_sync_service.dart';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart';
 import 'package:printing/printing.dart';
@@ -162,9 +162,10 @@ mixin SaveFile {
     return number.toString().padLeft(2, '0');
   }
 
-  /// Writes the receipt to the app's Documents folder (on Windows the user's
-  /// Documents) and returns its path, or null when the write fails, e.g. a
-  /// OneDrive or Controlled Folder Access lock. A failed save is logged and
+  /// Writes the receipt to `Documents/Flipper/Receipts` (on Windows
+  /// `C:\Users\<you>\Documents\Flipper\Receipts`) and returns its path, or
+  /// null when the write fails, e.g. a OneDrive or Controlled Folder Access
+  /// lock. A failed save is logged and
   /// never stops the print.
   ///
   /// The R2 upload is only scheduled here, see [receiptUploadDelay].
@@ -173,7 +174,7 @@ mixin SaveFile {
     final fileName = generateFileName(transactionId: transactionId);
     String? filePath;
     try {
-      final directory = await getApplicationDocumentsDirectory();
+      final directory = await receiptsDirectory();
       filePath = '${directory.path}${Platform.pathSeparator}$fileName.pdf';
       await File(filePath).writeAsBytes(pdfData, flush: true);
     } catch (e) {
