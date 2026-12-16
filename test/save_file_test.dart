@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receipt/SaveFile.dart';
 
@@ -78,6 +80,34 @@ void main() {
       final b = saver.generateFileName(
           transactionId: 'bbbbbbbb-2222', customerName: 'Jean');
       expect(a, isNot(b));
+    });
+  });
+
+  group('receiptLogReason', () {
+    const name = 'Jean_Bosco-20261216_101500_3f2a9c1e';
+
+    test('a failed save keeps the OS error, not the path', () {
+      final reason = receiptLogReason(
+        const FileSystemException(
+          'Cannot open file',
+          'C:/Users/HP/Documents/Flipper/Receipts/$name.pdf',
+          OSError('Access is denied.', 5),
+        ),
+        name,
+      );
+
+      expect(reason, contains('Access is denied.'));
+      expect(reason, isNot(contains('Jean_Bosco')));
+    });
+
+    test('an upload error naming the R2 URL loses the receipt name', () {
+      final reason = receiptLogReason(
+        Exception('Connection failed, uri=https://r2/invoices-b1/$name.pdf'),
+        name,
+      );
+
+      expect(reason, contains('Connection failed'));
+      expect(reason, isNot(contains('Jean_Bosco')));
     });
   });
 }
