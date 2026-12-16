@@ -25,6 +25,13 @@ final isDesktopOrWeb = UniversalPlatform.isDesktopOrWeb;
 @visibleForTesting
 Duration receiptUploadDelay = const Duration(seconds: 3);
 
+/// [error] for a receipt warning, without the receipt's path or [fileName]:
+/// the name carries the customer. A failed write names the path, and an
+/// upload error can name the R2 URL.
+@visibleForTesting
+String receiptLogReason(Object error, String fileName) =>
+    receiptErrorForLog(error, names: [fileName]);
+
 /// Up to 8 letters/digits of [transactionId], or null when it has none.
 @visibleForTesting
 String? receiptFileSuffix(String? transactionId) {
@@ -206,7 +213,8 @@ mixin SaveFile {
       filePath = '${directory.path}${Platform.pathSeparator}$fileName.pdf';
       await File(filePath).writeAsBytes(pdfData, flush: true);
     } catch (e) {
-      talker.warning('Receipt for $transactionId not saved on this device: $e');
+      talker.warning('Receipt for $transactionId not saved on this device: '
+          '${receiptLogReason(e, fileName)}');
       filePath = null;
     }
     saved.complete(filePath);
@@ -260,12 +268,13 @@ mixin SaveFile {
             ),
           );
         } else {
-          talker.warning('Receipt for $transactionId not uploaded to R2: $e');
+          talker.warning('Receipt for $transactionId not uploaded to R2: '
+              '${receiptLogReason(e, fileName)}');
         }
       }
     }).catchError((Object e) {
-      talker
-          .warning('Receipt for $transactionId upload could not be queued: $e');
+      talker.warning('Receipt for $transactionId upload could not be queued: '
+          '${receiptLogReason(e, fileName)}');
     }));
   }
 
