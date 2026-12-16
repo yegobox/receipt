@@ -44,6 +44,8 @@ class Print {
   /// - receiptType: The receipt type.
   /// - items: The list of transaction items.
   /// - transaction: The transaction object.
+  /// - storageTransactionId: The id the PDF is stored under (default:
+  ///   [transaction]'s).
   /// - autoPrint: Whether to automatically print.
   Future<void> print({
     required double grandTotal,
@@ -74,6 +76,11 @@ class Print {
     required String receiptType,
     required List<TransactionItem> items,
     required ITransaction transaction,
+
+    /// The id the PDF is saved and uploaded under, which also sets that row's
+    /// `receiptFileName`. Defaults to [transaction]'s. A copy or refund passes
+    /// its own row's id, so its PDF never replaces the sale's stored receipt.
+    String? storageTransactionId,
     bool? autoPrint = false,
     bool skipPresentation = false,
 
@@ -160,7 +167,7 @@ class Print {
         transaction: transaction,
         totalTaxB: totalTaxB,
         totalTaxD: totalTaxD,
-        transactionId: transaction.id,
+        transactionId: storageTransactionId ?? transaction.id,
         brandEmail: brandEmail,
         isFiscalReceipt: isFiscalReceipt,
         welcomeMessage: welcomeMessage,
@@ -201,7 +208,7 @@ class Print {
         totalTax: totalTax,
         cash: cash,
         rcptNo: rcptNo,
-        transactionId: transaction.id,
+        transactionId: storageTransactionId ?? transaction.id,
         totRcptNo: totRcptNo,
         cashierName: cashierName,
         received: received,
