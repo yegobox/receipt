@@ -1067,8 +1067,7 @@ class OmniPrinter with SaveFile implements Printable {
           Text(
             "SDC INFORMATION",
             textAlign: TextAlign.center,
-            style:
-                TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
+            style: TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
           ),
           SizedBox(height: 8),
         ]),
@@ -1102,21 +1101,19 @@ class OmniPrinter with SaveFile implements Printable {
             style: TextStyle(font: _unicodeFont),
           ),
           Text(sdcId,
-              style: TextStyle(
-                  fontWeight: FontWeight.normal, font: _unicodeFont)),
+              style:
+                  TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont)),
         ]),
       );
       rows.add(
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text(
             'RECEIPT NUMBER:',
-            style:
-                TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
+            style: TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
           ),
           Text(
             "$rcptNo  / $totRcptNo $receiptType",
-            style:
-                TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
+            style: TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
           ),
         ]),
       );
@@ -1217,8 +1214,7 @@ class OmniPrinter with SaveFile implements Printable {
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text(
             'MRC:',
-            style:
-                TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
+            style: TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
           ),
           Text(
             (() {
@@ -1228,8 +1224,7 @@ class OmniPrinter with SaveFile implements Printable {
               }
               return mrc;
             })(),
-            style:
-                TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
+            style: TextStyle(fontWeight: FontWeight.normal, font: _unicodeFont),
           ),
         ]),
       );
@@ -1448,6 +1443,7 @@ class OmniPrinter with SaveFile implements Printable {
       skipPresentation: skipPresentation,
       deferPresentation: deferPresentation,
       transactionId: transactionId,
+      customerName: customerName,
     );
 
 // Free memory

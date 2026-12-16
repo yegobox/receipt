@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flipper_models/helperModels/talker.dart';
+import 'package:flipper_models/helpers/receipt_pdf_filename.dart';
 import 'package:flipper_models/helpers/receipts_directory.dart';
 import 'package:flipper_services/digital_receipt_service.dart';
 import 'package:flipper_services/proxy.dart';
@@ -59,9 +60,10 @@ mixin SaveFile {
   /// The `name` parameter provides a suggested filename to use in the printing
   /// dialog.
   Future<void> printPdf(Uint8List pdfData,
-      {required String transactionId}) async {
+      {required String transactionId, String? customerName}) async {
     await Printing.layoutPdf(
-      name: generateFileName(transactionId: transactionId),
+      name: generateFileName(
+          transactionId: transactionId, customerName: customerName),
       onLayout: (PdfPageFormat format) async => pdfData,
     );
   }
@@ -73,8 +75,11 @@ mixin SaveFile {
   /// This used to rasterise every page at 1120 dpi and write PNG files that
   /// nothing read: seconds of work per tap that printed nothing.
   Future<void> autoPrintOnDevice(Uint8List pdfData,
-      {required String transactionId, required Uint8List image}) async {
-    await savePdfToDocumentDirectory(pdfData, transactionId: transactionId);
+      {required String transactionId,
+      required Uint8List image,
+      String? customerName}) async {
+    await savePdfToDocumentDirectory(pdfData,
+        transactionId: transactionId, customerName: customerName);
     await _tryDirectPrint(pdfData, image);
   }
 
@@ -91,11 +96,13 @@ mixin SaveFile {
   /// in the share sheet.
 
   Future<void> sharePdf(Uint8List pdfData, List<String>? emails,
-      {required String transactionId, required Uint8List image}) async {
+      {required String transactionId,
+      required Uint8List image,
+      String? customerName}) async {
     // Saving never throws: a receipt that can't be written to disk still
     // prints. It also schedules the R2 upload for after this print.
-    final filePath =
-        await savePdfToDocumentDirectory(pdfData, transactionId: transactionId);
+    final filePath = await savePdfToDocumentDirectory(pdfData,
+        transactionId: transactionId, customerName: customerName);
 
     // Try to print on a connected printer first; only open the PDF
     // when no printer accepted the job.
@@ -104,7 +111,8 @@ mixin SaveFile {
     if (filePath != null) {
       await OpenFilex.open(filePath);
     } else {
-      await printPdf(pdfData, transactionId: transactionId);
+      await printPdf(pdfData,
+          transactionId: transactionId, customerName: customerName);
     }
   }
 
@@ -143,19 +151,29 @@ mixin SaveFile {
     }
   }
 
-  /// Receipt file name without `.pdf`: `yyyyMMdd_HHmmss_<tx>`, where `<tx>` is
-  /// the first 8 letters/digits of [transactionId].
+  /// Receipt file name without `.pdf`: `<customer>-yyyyMMdd_HHmmss_<tx>`,
+  /// where `<customer>` is [customerName] made filename-safe and `<tx>` is the
+  /// first 8 letters/digits of [transactionId]. Without a customer (blank or
+  /// the walk-in default) it is `yyyyMMdd_HHmmss_<tx>`, as before.
+  ///
+  /// The customer comes first so a cashier can find a customer's receipt in
+  /// `Documents/Flipper/Receipts`. It uses flipper_models'
+  /// [receiptCustomerSlug], the same rule as the name Flipper gives a receipt
+  /// it opens from Temp. The name is also the R2 key and the transaction's
+  /// `receiptFileName`; readers treat it as opaque.
   ///
   /// The time alone is not unique: two receipts made in the same second (two
   /// tills of a branch, or a quick reprint of another sale) got the same name,
   /// so the second one replaced the first in Documents and in R2, where the
   /// key is `invoices/<branchId>/<name>.pdf`.
-  String generateFileName({String? transactionId}) {
+  String generateFileName({String? transactionId, String? customerName}) {
     final now = DateTime.now();
     final stamp =
         '${now.year}${_pad(now.month)}${_pad(now.day)}_${_pad(now.hour)}${_pad(now.minute)}${_pad(now.second)}';
     final suffix = receiptFileSuffix(transactionId);
-    return suffix == null ? stamp : '${stamp}_$suffix';
+    final name = suffix == null ? stamp : '${stamp}_$suffix';
+    final customer = receiptCustomerSlug(customerName);
+    return customer == null ? name : '$customer-$name';
   }
 
   String _pad(int number) {
@@ -169,18 +187,29 @@ mixin SaveFile {
   /// never stops the print.
   ///
   /// The R2 upload is only scheduled here, see [receiptUploadDelay].
+  ///
+  /// Before its first await it records the save with flipper_models'
+  /// [rememberSavedReceipt], so Flipper's "Save as PDF" opens this file
+  /// instead of writing a second copy to Temp.
+  ///
+  /// Logs name the transaction, never the file: the name carries the
+  /// customer.
   Future<String?> savePdfToDocumentDirectory(Uint8List pdfData,
-      {required String transactionId}) async {
-    final fileName = generateFileName(transactionId: transactionId);
+      {required String transactionId, String? customerName}) async {
+    final fileName = generateFileName(
+        transactionId: transactionId, customerName: customerName);
+    final saved = Completer<String?>();
+    rememberSavedReceipt(pdfData, saved.future);
     String? filePath;
     try {
       final directory = await receiptsDirectory();
       filePath = '${directory.path}${Platform.pathSeparator}$fileName.pdf';
       await File(filePath).writeAsBytes(pdfData, flush: true);
     } catch (e) {
-      talker.warning('Receipt $fileName.pdf not saved on this device: $e');
+      talker.warning('Receipt for $transactionId not saved on this device: $e');
       filePath = null;
     }
+    saved.complete(filePath);
 
     // WhatsApp needs PDF bytes only, so it does not wait for the upload.
     final branchId = ProxyService.box.getBranchId();
@@ -231,11 +260,12 @@ mixin SaveFile {
             ),
           );
         } else {
-          talker.warning('Receipt $fileName.pdf not uploaded to R2: $e');
+          talker.warning('Receipt for $transactionId not uploaded to R2: $e');
         }
       }
     }).catchError((Object e) {
-      talker.warning('Receipt $fileName.pdf upload could not be queued: $e');
+      talker
+          .warning('Receipt for $transactionId upload could not be queued: $e');
     }));
   }
 
@@ -275,12 +305,17 @@ mixin SaveFile {
     bool deferPresentation = false,
     required String transactionId,
     required Uint8List image,
+
+    /// Who the receipt is for; it starts the saved file's name (see
+    /// [generateFileName]).
+    String? customerName,
   }) async {
     if (skipPresentation) {
       await DigitalReceiptService.queueSmsAfterReceiptUpload(transactionId);
       await savePdfToDocumentDirectory(
         pdfData,
         transactionId: transactionId,
+        customerName: customerName,
       );
       return;
     }
@@ -288,19 +323,25 @@ mixin SaveFile {
       await savePdfToDocumentDirectory(
         pdfData,
         transactionId: transactionId,
+        customerName: customerName,
       );
       return;
     }
     if (autoPrint!) {
       if (isDesktopOrWeb) {
-        await printPdf(pdfData, transactionId: transactionId);
+        await printPdf(pdfData,
+            transactionId: transactionId, customerName: customerName);
       } else {
         await autoPrintOnDevice(pdfData,
-            transactionId: transactionId, image: image);
+            transactionId: transactionId,
+            image: image,
+            customerName: customerName);
       }
     } else {
       await sharePdf(pdfData, emails,
-          transactionId: transactionId, image: image);
+          transactionId: transactionId,
+          image: image,
+          customerName: customerName);
     }
   }
 }
