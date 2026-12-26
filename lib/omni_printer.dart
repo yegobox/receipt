@@ -6,6 +6,7 @@ import 'package:receipt/receipt_pdf_assets.dart';
 import 'package:receipt/widgets/receipt_footer.dart';
 import 'package:supabase_models/brick/models/all_models.dart';
 import 'package:flipper_models/helperModels/extensions.dart';
+import 'package:flipper_services/pdf_emoji.dart';
 import 'package:flipper_services/proxy.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart';
@@ -130,7 +131,7 @@ class OmniPrinter with SaveFile implements Printable {
                   Text("TIN: ${customerTin ?? ""}",
                           style: TextStyle(fontSize: 10, font: _unicodeFont))
                       .hideIf(customerTin == null),
-                  Text("Name: $customerName",
+                  pdfText("Name: $customerName",
                       style: TextStyle(fontSize: 10, font: _unicodeFont)),
                   Text("TEL: ${customerPhone?.normalizePhoneNumber() ?? ""}",
                           style: TextStyle(fontSize: 10, font: _unicodeFont))
@@ -169,7 +170,7 @@ class OmniPrinter with SaveFile implements Printable {
                   Text("TIN: ${customerTin ?? ""}",
                           style: TextStyle(fontSize: 10, font: _unicodeFont))
                       .hideIf(customerTin == null),
-                  Text("Name: $customerName",
+                  pdfText("Name: $customerName",
                       style: TextStyle(fontSize: 10, font: _unicodeFont)),
                   Text("TEL: ${customerPhone?.normalizePhoneNumber() ?? ""}",
                           style: TextStyle(fontSize: 10, font: _unicodeFont))
@@ -216,7 +217,7 @@ class OmniPrinter with SaveFile implements Printable {
                 Text("TIN: ${customerTin ?? ""}",
                         style: TextStyle(fontSize: 10, font: _unicodeFont))
                     .hideIf(customerTin == null),
-                Text("Name: $customerName",
+                pdfText("Name: $customerName",
                     style: TextStyle(fontSize: 10, font: _unicodeFont)),
                 Text("TEL: ${customerPhone?.normalizePhoneNumber() ?? ""}",
                         style: TextStyle(fontSize: 10, font: _unicodeFont))
@@ -260,13 +261,13 @@ class OmniPrinter with SaveFile implements Printable {
                 : Container(width: 25, height: 25),
           ]),
           SizedBox(height: 8),
-          Text(brandName,
+          pdfText(brandName,
               style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
                   font: _unicodeFont)),
           SizedBox(height: 4),
-          Text(brandAddress,
+          pdfText(brandAddress,
               style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.normal,
@@ -290,7 +291,7 @@ class OmniPrinter with SaveFile implements Printable {
                   font: _unicodeFont)),
           SizedBox(height: 4),
           Center(
-            child: Text(
+            child: pdfText(
               receiptWelcomeLine(welcomeMessage),
               textAlign: TextAlign.center,
               style: TextStyle(
@@ -338,7 +339,7 @@ class OmniPrinter with SaveFile implements Printable {
                             fontWeight: FontWeight.bold,
                             font: _unicodeFont))
                     .hideIf(customerTin == null),
-                Text('Name: $customerName',
+                pdfText('Name: $customerName',
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -756,7 +757,7 @@ class OmniPrinter with SaveFile implements Printable {
       rows.add(
         Row(
           children: [
-            Text(item.name, style: smallTextStyle), // Item name on its own line
+            pdfText(item.name, style: smallTextStyle), // Item name on its own line
           ],
         ),
       );
@@ -1322,6 +1323,13 @@ class OmniPrinter with SaveFile implements Printable {
     String? welcomeMessage,
   }) async {
     await loadUnicodeFont();
+    await PdfEmoji.prepare([
+      customerName,
+      brandName,
+      brandAddress,
+      welcomeMessage,
+      for (final item in items) item.name,
+    ]);
 
     final logos = await Future.wait([
       _loadLogoImage(position: "left"),

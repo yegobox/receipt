@@ -1,4 +1,5 @@
 import 'package:pdf/pdf.dart';
+import 'package:flipper_services/pdf_emoji.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:receipt/print_extensions.dart';
 
@@ -102,7 +103,7 @@ class A4InvoiceInfo extends pw.StatelessWidget {
   }
 
   pw.Widget _buildInfoRow(String label, String value) {
-    return pw.Text(
+    return pdfText(
       '$label $value',
       style: pw.TextStyle(fontSize: 10, font: font),
     );
