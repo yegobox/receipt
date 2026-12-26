@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flipper_services/pdf_emoji.dart';
 import 'package:pdf/pdf.dart';
 import 'package:receipt/receipt_pdf_assets.dart';
 import 'package:receipt/widgets/receipt_summary_widget.dart'
@@ -100,6 +101,13 @@ class OmniPrinterA4 with SaveFile implements Printable {
     String? welcomeMessage,
   }) async {
     await loadUnicodeFont(); // Load font before generating PDF
+    await PdfEmoji.prepare([
+      customerName,
+      brandName,
+      brandAddress,
+      welcomeMessage,
+      for (final item in items) item.name,
+    ]);
     final font = ReceiptPdfAssets.requireUnicodeFont(_unicodeFont);
     final pdf = Document(
       compress: true,

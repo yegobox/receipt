@@ -1,3 +1,4 @@
+import 'package:flipper_services/pdf_emoji.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:receipt/receipt_header_text.dart';
 
@@ -60,12 +61,12 @@ class A4Header extends pw.StatelessWidget {
                 pw.Image(middleLogo!, width: 50, height: 50),
                 pw.SizedBox(height: 4),
               ],
-              pw.Text(
+              pdfText(
                 brandName,
                 style: pw.TextStyle(fontSize: 12, font: font),
               ),
               pw.SizedBox(height: 2),
-              pw.Text(
+              pdfText(
                 brandAddress,
                 style: pw.TextStyle(fontSize: 10, font: font),
                 textAlign: pw.TextAlign.center,
@@ -88,7 +89,7 @@ class A4Header extends pw.StatelessWidget {
                 textAlign: pw.TextAlign.center,
               ),
               pw.SizedBox(height: 2),
-              pw.Text(
+              pdfText(
                 receiptWelcomeLine(welcomeMessage),
                 style: pw.TextStyle(fontSize: 10, font: font),
                 textAlign: pw.TextAlign.center,

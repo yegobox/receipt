@@ -1,4 +1,5 @@
 import 'package:flipper_models/helperModels/talker.dart';
+import 'package:flipper_services/pdf_emoji.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:supabase_models/brick/models/all_models.dart';
 import 'package:flipper_models/helperModels/extensions.dart';
@@ -74,7 +75,7 @@ class A4ItemsTable extends pw.StatelessWidget {
         final itemTaxType = item.taxTyCd ?? 'B';
         rowsData.add([
           item.itemCd ?? '',
-          pw.Text(item.name, style: pw.TextStyle(fontSize: 10, font: font)),
+          pdfText(item.name, style: pw.TextStyle(fontSize: 10, font: font)),
           '${item.qty}',
           '$itemTaxType&TT',
           item.price.toNoCurrencyFormatted(),
@@ -84,7 +85,7 @@ class A4ItemsTable extends pw.StatelessWidget {
         // Non-VAT TT: single line showing TT as tax
         rowsData.add([
           item.itemCd ?? '',
-          pw.Text(item.name, style: pw.TextStyle(fontSize: 10, font: font)),
+          pdfText(item.name, style: pw.TextStyle(fontSize: 10, font: font)),
           '${item.qty}',
           'D&TT',
           item.price.toNoCurrencyFormatted(),
@@ -96,7 +97,7 @@ class A4ItemsTable extends pw.StatelessWidget {
         // Default behavior for non-TT items
         rowsData.add([
           item.itemCd ?? '',
-          pw.Text(
+          pdfText(
             item.name +
                 (safeParseDouble(item.dcRt) != 0
                     ? "\nDiscount - ${item.dcRt}%"
